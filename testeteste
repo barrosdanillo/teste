@@ -98,7 +98,9 @@ sobrevida_rj <- sobrevida_rj %>%
       (MESPRENAT > 3 & is.na(CONSPRENAT)) ~ "Inadequado",
       (MESPRENAT <= 3 & CONSPRENAT >= 3 & CONSPRENAT <= 5) ~ "Intermediário",
       (MESPRENAT <= 3 & CONSPRENAT == 6) ~ "Adequado",
-      (MESPRENAT <= 3 & CONSPRENAT >= 7) ~ "Mais que adequado",
+      (MESPRENAT <= 3 & CONSPRENAT >= 7) ~ "Muito  adequado",
       TRUE ~ "Não classificado"
     )) %>%
   mutate(PRENATAL = ifelse(PRENATAL == "Não classificado", NA, PRENATAL))
+
+teste teste teste
