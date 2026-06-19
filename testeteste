@@ -1,0 +1,104 @@
+# Chamando as bibliotecas:
+library(tidyverse)
+library(readr)
+library(lubridate)
+library(survival)
+library(KMsurv)
+library(DescTools)
+library(dplyr)
+
+# Escolhendo o diretorio e importando o banco de dados:
+setwd("~/Documents/SIM_SINASC/Banco_Modificado")
+sobrevida_rj <- read.csv( file = 'linkage_estadorj.csv', as.is = TRUE, row.names = 1) # 194.952 obs / 27 var
+# Esse banco ja veio com exclusao dos gemelares
+
+# Arrumando o banco:
+# Removendo linhas com valores nulos em todas as variáveis, se houver
+sobrevida_rj <- sobrevida_rj[!apply(is.na(sobrevida_rj), 1, all), ]
+
+# Verificando a dimensao dos dados e listando as variáveis:
+dim(sobrevida_rj)  
+names(sobrevida_rj)
+
+# Visualizar a estrutura do dataframe e os tipos de variáveis em cada coluna:
+str(sobrevida_rj) # estrutura e tipo das variáveis
+sapply(sobrevida_rj, class) # apenas o tipo das variáveis
+
+# Verificando a proporçao de NA nas categorias: 
+colSums(is.na(sobrevida_rj))  
+# NUMERO DN  = 0 / DTNASC = 0 / SEXO = 0 / PESO = 10 (<0,01%) / APGAR5 = 1452 (0,7%) / LOCNASC = 0 / 
+# NOMEMAE = 0 / ESCMAE2010 = 941 (0,5%) / IDADEMAE = 0 / ESTCIVMAE = 1203 (0,6%) / RACACORMAE = 2356 (1,2%) /  
+# CONSULTAS = 0 / SEMAGESTAC = 2821 (1,4%) / MESPRENAT =  2205 (1,1%) / GRAVIDEZ = 0 / GESTACAO = 2817 (1,4%) / 
+# PARTO = 83 (0,04%) / CODMUNNASC = 0  / # DTOBITO = 192865 (ok) 
+# Regiaodesaude.nasc = 0 / Regiaodesaude.res = 0
+
+
+# Critérios de Exclusao:    
+
+# 1. Excluir as observaçoes com peso < 500g ou IG < 22sem (definiçao de aborto)  
+
+sobrevida_rj <- sobrevida_rj[sobrevida_rj$PESO >= 500, ]
+sobrevida_rj <- sobrevida_rj[sobrevida_rj$SEMAGESTAC >= 22, ]
+
+# 2. Excluir as observaçoes cuja alguma variável de AMEAÇA DE VIDA esteja ausente
+
+# Criar um novo dataframe com as observações que serão excluídas - 4190 obs
+observacoes_faltantes <- sobrevida_rj[!complete.cases(sobrevida_rj$PESO, 
+                                                      sobrevida_rj$SEMAGESTAC, sobrevida_rj$APGAR5), ]
+
+observacoes_faltantes <- sobrevida_rj[!complete.cases(sobrevida_rj[, c("PESO", "SEMAGESTAC", "APGAR5")]), ]
+
+# Filtrar as observações com as variáveis preenchidas
+# Comando complete.cases verifica se todas as variáveis especificadas estão preenchidas em cada observação.
+sobrevida_rj <- sobrevida_rj[complete.cases(sobrevida_rj$PESO, sobrevida_rj$SEMAGESTAC, sobrevida_rj$APGAR5), ]
+
+# Atençao! Retirar observacoes com valores de Apgar e IG ignorados (99)
+Freq(sobrevida_rj$APGAR5) # min 0 / max 10 / 537 ignorados
+Freq(sobrevida_rj$SEMAGESTAC) # min 22 / max 45  / sem ignorados
+
+# Transformando as colunas de datas em "Date":
+sobrevida_rj$DTNASC <- as.Date(sobrevida_rj$DTNASC) 
+sobrevida_rj$DTOBITO <- as.Date(sobrevida_rj$DTOBITO)
+
+# Criando a variável "adequaçao do pré-natal":
+
+# 1 - nao fez pre-natal
+# CONSPRENAT = 0
+
+# 2 - inadequado
+# CONSPRENAT >3
+# MESPRENAT >=3 e CONSPRENAT <3
+
+# 3 - intermediário
+# MESPRENAT <=3 e CONSPRENAT 3-5
+
+# 4 - adequado
+# MESPRENAT <=3 e CONSPRENAT =6
+
+# 5 - mais que adequado
+# MESPRENAT <=3 e CONSPRENAT >=7
+
+# Carregar a biblioteca dplyr para manipulação de dados
+library(dplyr)
+# Transformar os valores de ignorados de MESPRENAT e CONSPRENAT em NA
+# Transformar CONSPRENAT>21 em NA
+sobrevida_rj <- sobrevida_rj %>%
+  mutate_at(vars(MESPRENAT, CONSPRENAT), ~ifelse(. == 99, NA, .)) %>%
+  mutate(CONSPRENAT = ifelse(CONSPRENAT > 21, NA, CONSPRENAT))
+# Criar a coluna PRENATAL com valores iniciais vazios
+sobrevida_rj <- sobrevida_rj %>%
+  mutate(PRENATAL = NA)
+# Estratificar a adequaçao ao pre-natal:
+sobrevida_rj <- sobrevida_rj %>%
+  mutate(
+    PRENATAL = case_when(
+      (CONSPRENAT == 0) ~ "Não fez pré-natal",
+      (MESPRENAT > 3) ~ "Inadequado",
+      (MESPRENAT <= 3 & CONSPRENAT <3) ~ "Inadequado",
+      (MESPRENAT > 3 & is.na(CONSPRENAT)) ~ "Inadequado",
+      (MESPRENAT <= 3 & CONSPRENAT >= 3 & CONSPRENAT <= 5) ~ "Intermediário",
+      (MESPRENAT <= 3 & CONSPRENAT == 6) ~ "Adequado",
+      (MESPRENAT <= 3 & CONSPRENAT >= 7) ~ "Mais que adequado",
+      TRUE ~ "Não classificado"
+    )) %>%
+  mutate(PRENATAL = ifelse(PRENATAL == "Não classificado", NA, PRENATAL))
